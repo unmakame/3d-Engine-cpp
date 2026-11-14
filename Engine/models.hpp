@@ -55,31 +55,123 @@ struct Builder {
                 if(edge(i,j)&&edge(i,k)&&edge(j,k))patch({cut(i,j),cut(j,i),cut(j,k),cut(k,j),cut(k,i),cut(i,k)},Color::White);
         }
     }
-    void bike(){
-        Color tire(40,42,48),metal(158,171,182),paint=Color::White;
-        Vec3 rear{-1,0,0},front{1,0,0},crank{-.12f,-.08f,0},seat{-.43f,.89f,0},head{.65f,.78f,0};
-        for(Vec3 hub:{front,rear}){
-            size_t first=mesh.triangles.size();
-            for(int i=0;i<28;++i){
-            auto rim=[&](int j){float t=2*pi*j/28;return hub+Vec3{.62f*std::cos(t),.62f*std::sin(t),0};};
-            tube(rim(i),rim(i+1),.041f,tire,6);
-                if(i%2==0)tube(hub,rim(i),.009f,metal,4);
-                if(i==3)tube(hub+(rim(i)-hub)*.59f,hub+(rim(i)-hub)*.82f,.022f,{255,175,63},6);
+    // An elliptical tube with flat side panels for paint and lettering.
+    void aero(Vec3 a,Vec3 b,float halfHeight,float halfWidth,Color color){
+        Vec3 direction=(b-a).normalized(), up{-direction.y,direction.x,0};
+        Vec3 lateral{0,0,halfWidth};
+        std::array<Vec3,8> ring;
+        for(int i=0;i<8;++i){
+            float t=(i+.5f)*pi/4;
+            ring[i]=up*(halfHeight*std::sin(t))+lateral*std::cos(t);
+        }
+        for(int i=0;i<8;++i){
+            Vec3 r=ring[i],s=ring[(i+1)%8],n=r+s;
+            face(a+r,a+s,b+r,color,n);face(a+s,b+s,b+r,color,n);
+            face(a,a+r,a+s,color,-direction);face(b,b+r,b+s,color,direction);
+        }
+    }
+    void hoop(Vec3 hub,float outer,float inner,float thickness,Color color){
+        constexpr int steps=48;
+        for(int i=0;i<steps;++i){
+            auto radial=[&](int n){float t=2*pi*n/steps;return Vec3{std::cos(t),std::sin(t),0};};
+            Vec3 a=radial(i),b=radial(i+1),offset{0,0,thickness};
+            for(float sign:{-1.f,1.f}){
+                Vec3 center=hub+offset*sign;
+                face(center+a*outer,center+b*outer,center+b*inner,color,offset*sign);
+                face(center+a*outer,center+b*inner,center+a*inner,color,offset*sign);
             }
-            wheels.push_back({hub,first,{mesh.triangles.begin()+first,mesh.triangles.end()}});
+            for(float radius:{inner,outer}){
+                Vec3 p=hub+a*radius,q=hub+b*radius,n=(a+b)*(radius==outer?1.f:-1.f);
+                face(p-offset,q-offset,q+offset,color,n);face(p-offset,q+offset,p+offset,color,n);
+            }
         }
-        tube(rear,seat,.033f,paint); tube(rear,crank,.033f,paint); tube(crank,seat,.052f,paint);
-        tube(seat,head,.052f,paint); tube(crank,head,.065f,paint); tube(head,front,.038f,paint);
-        tube(seat,seat+Vec3{-.05f,.15f,0},.03f,metal);
-        tube({-.67f,1.04f,0},{-.29f,1.04f,0},.053f,tire);
-        Vec3 stem{.81f,.96f,0}; tube(head,stem,.033f,metal);
-        tube(stem+Vec3{0,0,-.22f},stem+Vec3{0,0,.22f},.025f,tire);
-        for(float sign:{-1.f,1.f}){
-            Vec3 grip=stem+Vec3{0,0,.22f*sign},bend=grip+Vec3{.09f,-.08f,0};
-            tube(grip,bend,.027f,tire);tube(bend,bend+Vec3{-.09f,-.11f,0},.027f,tire);
-            Vec3 pedal=crank+Vec3{.14f*sign,-.11f*sign,.1f*sign};
-            tube(crank,pedal,.022f,metal);tube(pedal,pedal+Vec3{0,0,.09f*sign},.03f,tire);
+    }
+    void wheel(Vec3 hub){
+        size_t first=mesh.triangles.size();
+        hoop(hub,wheelRadius,.633f,.026f,{43,43,46});
+        hoop(hub,.634f,.546f,.023f,{40,42,47});
+        for(int i=0;i<24;++i){
+            float t=2*pi*i/24;
+            Vec3 radial{std::cos(t),std::sin(t),0};
+            tube(hub+Vec3{0,0,i%2?.046f:-.046f},hub+radial*.55f,.0038f,{100,101,105},4);
         }
+        for(float side:{-1.f,1.f})for(int group=0;group<3;++group)for(int stripe=0;stripe<3;++stripe){
+            float t=2*pi*group/3+.080f*stripe;
+            auto mark=[&](float angle,float r){return hub+Vec3{r*std::cos(angle),r*std::sin(angle),side*.024f};};
+            Vec3 a=mark(t,.56f),b=mark(t+.049f,.56f),c=mark(t+.095f,.62f),d=mark(t+.046f,.62f);
+            face(a,b,c,Color::White,{0,0,side});face(a,c,d,Color::White,{0,0,side});
+        }
+        Vec3 rotor=hub+Vec3{0,0,-.063f};
+        hoop(rotor,.15f,.128f,.006f,{160,161,165});
+        for(int i=0;i<6;++i){
+            float t=i*pi/3;
+            tube(rotor,rotor+Vec3{.14f*std::cos(t),.14f*std::sin(t),0},.009f,{138,138,142},4);
+        }
+        wheels.push_back({hub,first,{mesh.triangles.begin()+first,mesh.triangles.end()}});
+    }
+    void wordmark(Vec3 start,Vec3 end,float side){
+        // Stroke paths on a 3 by 5 grid, ordered C O L N A G O.
+        const char* letters[]={"2010000103131424","100001031424232110","000424","04002420","041024 031323","2010000103131424232212","100001031424232110"};
+        Vec3 x=(end-start).normalized(),y{-x.y,x.x,0};
+        float unit=(end-start).length()/21;
+        if(side<0){start=end;x=-x;}
+        for(int letter=0;letter<7;++letter){
+            const char* path=letters[letter];
+            Vec3 prev;bool pen=false;
+            while(*path){
+                if(*path==' '){++path;pen=false;continue;}
+                float u=*path++-'0', v=4-(*path++-'0');
+                Vec3 point=start+x*((3*letter+u+.12f*v)*unit)+y*((v-2)*.021f)+Vec3{0,0,side*.052f};
+                if(pen && (point-prev).length()>.0001f)tube(prev,point,.0067f,{244,240,229},4);
+                prev=point;pen=true;
+            }
+        }
+    }
+    void bike(){
+        Color carbon(40,41,46),white=Color::White,red(222,43,44),metal(130,133,140);
+        Vec3 rear{-1,0,0},front{1,0,0},bb{-.19f,-.10f,0},seat{-.40f,.80f,0},
+             crown{.72f,.65f,0},head{.63f,.87f,0},saddle{-.54f,1.17f,0};
+        wheel(front);wheel(rear);
+        auto split=[&](Vec3 a,Vec3 b,float fraction,float height,float width){
+            Vec3 seam=a+(b-a)*fraction;
+            aero(a,seam,height,width,carbon);aero(seam,b,height,width,white);
+        };
+        split(bb,crown,.86f,.085f,.052f);
+        split(seat,head,.29f,.036f,.042f);
+        aero(crown,head,.069f,.055f,white);
+        aero(bb,seat,.058f,.042f,carbon);aero(seat,saddle,.032f,.027f,carbon);
+        for(float side:{-1.f,1.f}){
+            Vec3 axle=rear+Vec3{0,0,side*.065f},toe=front+Vec3{0,0,side*.077f};
+            tube(axle,bb+Vec3{0,0,side*.04f},.029f,carbon);
+            tube(axle,seat+Vec3{.027f,-.09f,side*.03f},.021f,carbon);
+            Vec3 tip=crown+Vec3{0,0,side*.042f};
+            Vec3 band=toe+(tip-toe)*.17f,seam=toe+(tip-toe)*.62f;
+            aero(toe,band,.036f,.022f,red);aero(band,seam,.042f,.024f,carbon);
+            aero(seam,tip,.046f,.025f,white);
+            wordmark(bb+(crown-bb)*.13f,bb+(crown-bb)*.82f,side);
+        }
+        oval(saddle+Vec3{.015f,.02f,0},{.185f,.028f,.082f},carbon);
+        Vec3 bar{.85f,1.01f,0};
+        aero(head,bar,.037f,.035f,carbon);
+        tube(bar+Vec3{0,0,-.22f},bar+Vec3{0,0,.22f},.024f,carbon);
+        for(float side:{-1.f,1.f}){
+            Vec3 grip=bar+Vec3{0,0,.22f*side};
+            Vec3 last=grip;
+            for(Vec3 offset:{Vec3{.083f,.018f,0},{.12f,-.02f,0},{.115f,-.095f,0},{.07f,-.16f,0},{-.025f,-.18f,0}}){
+                tube(last,grip+offset,.021f,carbon);last=grip+offset;
+            }
+            tube(grip+Vec3{.08f,.014f,0},grip+Vec3{.11f,.068f,0},.026f,carbon);
+            tube(grip+Vec3{.11f,.03f,0},grip+Vec3{.14f,-.09f,0},.014f,carbon);
+            Vec3 pedal=bb+Vec3{.17f*side,-.055f*side,.105f*side};
+            tube(bb,pedal,.020f,carbon);tube(pedal,pedal+Vec3{0,0,.085f*side},.022f,carbon);
+        }
+        Vec3 ring=bb+Vec3{0,0,.073f},cassette=rear+Vec3{0,0,.073f};
+        hoop(ring,.168f,.125f,.009f,carbon);hoop(cassette,.093f,.026f,.013f,metal);
+        for(int i=0;i<5;++i){float t=2*pi*i/5;tube(ring,ring+Vec3{.14f*std::cos(t),.14f*std::sin(t),0},.014f,carbon);}
+        Vec3 pulley=cassette+Vec3{-.025f,-.18f,0};
+        tube(cassette,pulley,.022f,carbon);
+        tube(cassette+Vec3{0,.09f,0},ring+Vec3{0,.164f,0},.008f,metal);
+        tube(pulley,ring-Vec3{0,.16f,0},.008f,metal);
     }
     // Cross-sections along a bone. Each ring has independent width and depth.
     struct Ring { float along,width,depth; };
@@ -146,4 +238,5 @@ struct Builder {
     }
 };
 }
+
 

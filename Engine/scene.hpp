@@ -40,7 +40,7 @@ inline Object makeObject(ModelKind shape, Vec3 position) {
     if(shape >= ModelKind::Ball){
         models::Builder builder;
         if(shape==ModelKind::Ball){builder.ball();obj.name="Football";obj.tint=sf::Color::White;}
-        if(shape==ModelKind::Bike){builder.bike();obj.wheels=std::move(builder.wheels);obj.name="Colnago V1-rs";obj.tint={243,226,211};}
+        if(shape==ModelKind::Bike){builder.bike();obj.wheels=std::move(builder.wheels);obj.name="Colnago V1-rs";obj.tint=sf::Color::White;}
         if(shape==ModelKind::Person){builder.person(0);obj.name="Human";obj.spin=false;}
         obj.mesh=std::move(builder.mesh);obj.parts=std::move(builder.colors);
         return obj;
@@ -71,3 +71,4 @@ inline Object makeObject(ModelKind shape, Vec3 position) {
         for (auto& p : tri.p) p = (p - center) * scale;
     return obj;
 }
+
