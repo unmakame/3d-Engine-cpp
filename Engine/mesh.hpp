@@ -1,155 +1,134 @@
 #pragma once
-#include <iostream>
-#include <vector>
+
+#include <algorithm>
+#include <cctype>
 #include <fstream>
-#include <strstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
 #include "mathem.hpp"
 
-struct triangle
-{
-    std::vector<Vecd> p;
-    Vecd normal;
-    triangle() { p = std::vector<Vecd>(3); }
-    triangle(std::vector<Vecd> P) { p = P; }
-    triangle(Vecd p1, Vecd p2, Vecd p3) { p = std::vector<Vecd>(3); p[0] = p1; p[1] = p2; p[2] = p3; };
-    std::vector<triangle> clip_fun(Vecd plane_p, Vecd plane_n)
-    {
-        plane_n.norm();
+struct Triangle {
+    Vec3 p[3];
+    Vec3 normal{0.0f, 0.0f, 0.0f, 1.0f};
 
-        auto dist = [&](Vecd& p)
-            {
-                Vecd n = p;
-                n.norm();
-                return (plane_n.x * p.x + plane_n.y * p.y + plane_n.z * p.z - dot_prod(plane_n, plane_p));
-            };
+    Triangle() = default;
 
-        Vecd inside[3];  int inside_count = 0;
-        Vecd outside[3]; int outside_count = 0;
+    Triangle(const Vec3& a, const Vec3& b, const Vec3& c) {
+        p[0] = a; p[1] = b; p[2] = c;
+        normal = cross(b - a, c - a).normalized();
+    }
 
-        for (int i = 0; i < 3; i++)
-        {
-            if (dist(this->p[i]) >= 0)
-            {
-                inside[inside_count++] = this->p[i];
-            }
-            else
-            {
-                outside[outside_count++] = this->p[i];
+    static Triangle fromPoints(const Vec3& a, const Vec3& b, const Vec3& c) {
+        return Triangle(a, b, c);
+    }
+
+    std::vector<Triangle> clipAgainstPlane(const Vec3& planePoint, const Vec3& planeNormal) const {
+        const Vec3 n = planeNormal.normalized();
+        std::vector<Vec3> insidePoints;
+        std::vector<Vec3> outsidePoints;
+
+        for (int i = 0; i < 3; ++i) {
+            if (signedDistanceToPlane(p[i], planePoint, n) >= 0.0f) {
+                insidePoints.push_back(p[i]);
+            } else {
+                outsidePoints.push_back(p[i]);
             }
         }
 
-        if (inside_count == 0) return std::vector<triangle>(0);
-        if (inside_count == 3) return std::vector<triangle>(1, *this);
-        if (inside_count == 1 && outside_count == 2)
-        {
-            float t;
-            triangle out;
-            out.p[0] = inside[0];
+        if (insidePoints.empty()) return {};
+        if (insidePoints.size() == 3) return {*this};
 
-            out.p[1] = intersectPlane(plane_p, plane_n, inside[0], outside[0], t);
-
-            out.p[2] = intersectPlane(plane_p, plane_n, inside[0], outside[1], t);
-
-            out.normal = normal;
-
-            return std::vector<triangle>{ out };
+        std::vector<Triangle> result;
+        if (insidePoints.size() == 1 && outsidePoints.size() == 2) {
+            const Vec3 a = insidePoints[0];
+            const Vec3 b = intersectPlane(a, outsidePoints[0], planePoint, n);
+            const Vec3 c = intersectPlane(a, outsidePoints[1], planePoint, n);
+            result.push_back(Triangle::fromPoints(a, b, c));
+            result.back().normal = normal;
+            return result;
         }
-        if (inside_count == 2 && outside_count == 1)
-        {
-            triangle out1, out2;
-            float t;
 
-            out1.p[0] = inside[0];
-            out1.p[1] = inside[1];
-            out1.p[2] = intersectPlane(plane_p, plane_n, inside[0], outside[0], t);
-            out1.normal = normal;
+        if (insidePoints.size() == 2 && outsidePoints.size() == 1) {
+            const Vec3 a = insidePoints[0];
+            const Vec3 b = insidePoints[1];
+            const Vec3 c = intersectPlane(a, outsidePoints[0], planePoint, n);
+            const Vec3 d = intersectPlane(b, outsidePoints[0], planePoint, n);
 
-            out2.p[0] = inside[1];
-            out2.p[1] = out1.p[2];
-            out2.p[2] = intersectPlane(plane_p, plane_n, inside[1], outside[0], t);
-            out2.normal = normal;
-
-            return std::vector<triangle>{ out1, out2 };
+            Triangle t1 = Triangle::fromPoints(a, b, c);
+            Triangle t2 = Triangle::fromPoints(b, d, c);
+            t1.normal = normal; t2.normal = normal;
+            result.push_back(t1); result.push_back(t2);
+            return result;
         }
+
+        return {};
     }
 };
 
-class mesh
-{
+class Mesh {
 public:
-    std::vector<triangle> tris;
-    mesh() { tris = {}; }
-    mesh(std::vector<triangle>& TRIS) : tris(TRIS) {}
-    bool load_from_file(char* file_name)
-    {
-        this->tris = std::vector<triangle>();
-        std::ifstream file(file_name);
-        if (!file.is_open()) return 0;
-        std::vector<Vecd> verts;
+    std::vector<Triangle> triangles;
 
-        while (!file.eof())
-        {
-            char line[128];
-            file.getline(line, 128);
-            std::strstream s;
-            s << line;
+    Mesh() = default;
 
-            char j = 0;
-            if (line[0] == 'v')
-            {
-                Vecd v;
-                s >> j >> v.x >> v.y >> v.z;
-                verts.push_back(v);
+    bool loadFromFile(const std::string& fileName) {
+        std::ifstream file(fileName);
+        if (!file.is_open()) return false;
+
+        std::vector<Vec3> vertices;
+        triangles.clear();
+
+        std::string line;
+        while (std::getline(file, line)) {
+            if (line.empty()) continue;
+
+            if (line[0] == 'v' && std::isspace(static_cast<unsigned char>(line[1]))) {
+                std::istringstream iss(line);
+                char v = ' ';
+                Vec3 vertex;
+                iss >> v >> vertex.x >> vertex.y >> vertex.z;
+                vertices.push_back(vertex);
             }
-            if (line[0] == 'f')
-            {
-                std::vector<int> f(3);
-                bool flag = 0;
-                for (auto p : line)
-                {
-                    if (p == '/')
-                    {
-                        flag = 1;
-                        break;
+            else if (line[0] == 'f' && std::isspace(static_cast<unsigned char>(line[1]))) {
+                std::istringstream iss(line);
+                std::string token;
+                std::vector<int> faceIndices;
+                iss >> token;
+                while (iss >> token) {
+                    const std::string::size_type slash = token.find('/');
+                    const std::string indexPart = (slash == std::string::npos) ? token : token.substr(0, slash);
+                    if (!indexPart.empty()) {
+                        faceIndices.push_back(std::stoi(indexPart));
                     }
+                    if (faceIndices.size() == 3) break;
                 }
-                if (flag)
-                {
-                    int foo;
-                    s >> j >> f[0] >> j >> foo >> f[1] >> j >> foo >> f[2] >> j >> foo;
+
+                if (faceIndices.size() >= 3) {
+                    Triangle t(vertices[faceIndices[0] - 1], vertices[faceIndices[1] - 1], vertices[faceIndices[2] - 1]);
+                    triangles.push_back(t);
                 }
-                else
-                {
-                    s >> j >> f[0] >> f[1] >> f[2];
-                }
-                triangle t(verts[f[0] - 1], verts[f[1] - 1], verts[f[2] - 1]);
-                this->tris.push_back(t);
             }
         }
-        return true;
-    }
-    void define_as_cube()
-    {
-        this->tris = {
 
-            // SOUTH
-            triangle{ Vecd(0.0f, 0.0f, 0.0f),    Vecd(0.0f, 1.0f, 0.0f),    Vecd(1.0f, 1.0f, 0.0f) },
-            triangle{ Vecd(0.0f, 0.0f, 0.0f),    Vecd(1.0f, 1.0f, 0.0f),    Vecd(1.0f, 0.0f, 0.0f) },
-            // EAST                                                                         
-            triangle(Vecd(1.0f, 0.0f, 0.0f),    Vecd(1.0f, 1.0f, 0.0f),    Vecd(1.0f, 1.0f, 1.0f)),
-            triangle(Vecd(1.0f, 0.0f, 0.0f),    Vecd(1.0f, 1.0f, 1.0f),    Vecd(1.0f, 0.0f, 1.0f)),
-            // NORTH                                                                        
-            triangle(Vecd(1.0f, 0.0f, 1.0f),    Vecd(1.0f, 1.0f, 1.0f),    Vecd(0.0f, 1.0f, 1.0f)),
-            triangle(Vecd(1.0f, 0.0f, 1.0f),    Vecd(0.0f, 1.0f, 1.0f),    Vecd(0.0f, 0.0f, 1.0f)),
-            // WEST                                                                         
-            triangle(Vecd(0.0f, 0.0f, 1.0f),    Vecd(0.0f, 1.0f, 1.0f),    Vecd(0.0f, 1.0f, 0.0f)),
-            triangle(Vecd(0.0f, 0.0f, 1.0f),    Vecd(0.0f, 1.0f, 0.0f),    Vecd(0.0f, 0.0f, 0.0f)),
-            // TOP                                                                        
-            triangle(Vecd(0.0f, 1.0f, 0.0f),    Vecd(0.0f, 1.0f, 1.0f),    Vecd(1.0f, 1.0f, 1.0f)),
-            triangle(Vecd(0.0f, 1.0f, 0.0f),    Vecd(1.0f, 1.0f, 1.0f),    Vecd(1.0f, 1.0f, 0.0f)),
-            // BOTTOM                                                                     
-            triangle(Vecd(1.0f, 0.0f, 1.0f),    Vecd(0.0f, 0.0f, 1.0f),    Vecd(0.0f, 0.0f, 0.0f)),
-            triangle(Vecd(1.0f, 0.0f, 1.0f),    Vecd(0.0f, 0.0f, 0.0f),    Vecd(1.0f, 0.0f, 0.0f)),
-        };
+        return !triangles.empty();
+    }
+
+    void defineCube() {
+        triangles.clear();
+
+        triangles.push_back(Triangle::fromPoints({0, 0, 0}, {0, 1, 0}, {1, 1, 0}));
+        triangles.push_back(Triangle::fromPoints({0, 0, 0}, {1, 1, 0}, {1, 0, 0}));
+        triangles.push_back(Triangle::fromPoints({1, 0, 0}, {1, 1, 0}, {1, 1, 1}));
+        triangles.push_back(Triangle::fromPoints({1, 0, 0}, {1, 1, 1}, {1, 0, 1}));
+        triangles.push_back(Triangle::fromPoints({1, 0, 1}, {1, 1, 1}, {0, 1, 1}));
+        triangles.push_back(Triangle::fromPoints({1, 0, 1}, {0, 1, 1}, {0, 0, 1}));
+        triangles.push_back(Triangle::fromPoints({0, 0, 1}, {0, 1, 1}, {0, 1, 0}));
+        triangles.push_back(Triangle::fromPoints({0, 0, 1}, {0, 1, 0}, {0, 0, 0}));
+        triangles.push_back(Triangle::fromPoints({0, 1, 0}, {0, 1, 1}, {1, 1, 1}));
+        triangles.push_back(Triangle::fromPoints({0, 1, 0}, {1, 1, 1}, {1, 1, 0}));
+        triangles.push_back(Triangle::fromPoints({1, 0, 1}, {0, 0, 1}, {0, 0, 0}));
+        triangles.push_back(Triangle::fromPoints({1, 0, 1}, {0, 0, 0}, {1, 0, 0}));
     }
 };

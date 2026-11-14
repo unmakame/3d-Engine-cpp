@@ -1,133 +1,166 @@
 #pragma once
-#include <math.h>
-#include <vector>
 
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <stdexcept>
 
-class Vecd{
-public:
-    float x, y, z, w;
-    Vecd() : x(0), y(0), z(0), w(0) {}
-    Vecd(float xx, float yy, float zz) : x(xx), y(yy), z(zz), w(1) {}
-    friend Vecd operator + (Vecd v1, Vecd v2) {return Vecd(v1.x + v2.x, v1.y + v2.y, v1.z + v2.z);}
-    friend Vecd operator - (Vecd v1, Vecd v2) {return Vecd(v1.x - v2.x, v1.y - v2.y, v1.z - v2.z);}
-    friend Vecd operator * (Vecd v1, float a) {return Vecd(v1.x * a, v1.y * a, v1.z  * a); }
-    friend Vecd operator / (Vecd v1, float a) {return Vecd(v1.x / a, v1.y / a, v1.z  / a); }
-    void operator +=(Vecd v) {x += v.x; y += v.y; z += v.z; }
-    void operator -=(Vecd v) {x -= v.x; y -= v.y; z -= v.z; }
-    void operator *=(Vecd v) {x *= v.x; y *= v.y; z *= v.z; }
-    void operator /=(Vecd v) {x /= v.x; y /= v.y; z /= v.z; }
-    friend Vecd operator - (Vecd v) {return v * -1; }
-    friend float dot_prod(Vecd v1, Vecd v2){return v1.x * v2.x + v1.y * v2.y + v1.z * v2.z; }
-    friend Vecd cross_prod(Vecd a, Vecd b) { return Vecd(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
-    float len() { return sqrt(x * x + y * y + z * z); }
-    void norm() { *this /= sqrt(x * x + y * y + z * z); } // 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+struct Vec3 {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    float w = 1.0f;
+
+    Vec3() = default;
+    Vec3(float xx, float yy, float zz, float ww = 1.0f) : x(xx), y(yy), z(zz), w(ww) {}
+
+    Vec3 operator+(const Vec3& other) const { return {x + other.x, y + other.y, z + other.z, w}; }
+    Vec3 operator-(const Vec3& other) const { return {x - other.x, y - other.y, z - other.z, w}; }
+    Vec3 operator-() const { return {-x, -y, -z, w}; }
+    Vec3 operator*(float scalar) const { return {x * scalar, y * scalar, z * scalar, w}; }
+    Vec3 operator/(float scalar) const {
+        if (std::abs(scalar) < 1e-6f) throw std::runtime_error("Division by zero in Vec3");
+        return {x / scalar, y / scalar, z / scalar, w};
+    }
+
+    Vec3& operator+=(const Vec3& other) { x += other.x; y += other.y; z += other.z; return *this; }
+    Vec3& operator-=(const Vec3& other) { x -= other.x; y -= other.y; z -= other.z; return *this; }
+    Vec3& operator*=(float scalar) { x *= scalar; y *= scalar; z *= scalar; return *this; }
+    Vec3& operator/=(float scalar) { return *this = *this / scalar; }
+
+    float length() const { return std::sqrt(x * x + y * y + z * z); }
+    void normalize() {
+        const float len = length();
+        if (len < 1e-6f) {
+            x = 0.0f; y = 0.0f; z = 0.0f; return;
+        }
+        x /= len; y /= len; z /= len;
+    }
+    Vec3 normalized() const {
+        Vec3 v(*this); v.normalize(); return v;
+    }
 };
 
-inline Vecd intersectPlane(Vecd& plane_p, Vecd& plane_n, Vecd& LineStart, Vecd& lineEnd, float & t){
-    plane_n.norm();
-    float plane_d = -dot_prod(plane_n,plane_p);
-    float bd = dot_prod(lineEnd, plane_n);
-    t = (-plane_d - ad) / (bd - ad);
-    Vecd lineStartToEnd = lineEnd - LineStart;
-    Vecd lineToIntersect = lineStartToEnd * t;
-    return LineStart + lineToIntersect;
+inline Vec3 operator*(float scalar, const Vec3& v) { return v * scalar; }
+inline float dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline Vec3 cross(const Vec3& a, const Vec3& b) {
+    return {
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x,
+        1.0f
+    };
 }
 
-class matr4x4{
-public:
-    float m[4][4] = { 0 };
-    matr4x4() {}
-    matr4x4(std::vector<std::vector<float>> v){
-        for(int i; i < 4; i++){
-            for(int j = 0; j < 4; j++){
-                m[i][j] = v[i][j];
+struct Matrix4 {
+    std::array<std::array<float, 4>, 4> m{};
+
+    static Matrix4 identity() {
+        Matrix4 out{};
+        out.m[0][0] = 1.0f; out.m[1][1] = 1.0f; out.m[2][2] = 1.0f; out.m[3][3] = 1.0f;
+        return out;
+    }
+
+    static Matrix4 rotationX(float angle) {
+        Matrix4 out = identity();
+        const float c = std::cos(angle);
+        const float s = std::sin(angle);
+        out.m[1][1] = c; out.m[1][2] = s;
+        out.m[2][1] = -s; out.m[2][2] = c;
+        return out;
+    }
+
+    static Matrix4 rotationY(float angle) {
+        Matrix4 out = identity();
+        const float c = std::cos(angle);
+        const float s = std::sin(angle);
+        out.m[0][0] = c; out.m[0][2] = s;
+        out.m[2][0] = -s; out.m[2][2] = c;
+        return out;
+    }
+
+    static Matrix4 rotationZ(float angle) {
+        Matrix4 out = identity();
+        const float c = std::cos(angle);
+        const float s = std::sin(angle);
+        out.m[0][0] = c; out.m[0][1] = s;
+        out.m[1][0] = -s; out.m[1][1] = c;
+        return out;
+    }
+
+    static Matrix4 perspective(float fovY, float aspect, float nearPlane, float farPlane) {
+        Matrix4 out{};
+        const float f = 1.0f / std::tan(fovY * 0.5f * static_cast<float>(M_PI / 180.0));
+        out.m[0][0] = f / aspect;
+        out.m[1][1] = f;
+        out.m[2][2] = (farPlane + nearPlane) / (nearPlane - farPlane);
+        out.m[2][3] = -1.0f;
+        out.m[3][2] = (2.0f * farPlane * nearPlane) / (nearPlane - farPlane);
+        out.m[3][3] = 0.0f;
+        return out;
+    }
+
+    static Matrix4 translation(float x, float y, float z) {
+        Matrix4 out = identity();
+        out.m[3][0] = x;
+        out.m[3][1] = y;
+        out.m[3][2] = z;
+        return out;
+    }
+
+    static Matrix4 lookAt(const Vec3& eye, const Vec3& target, const Vec3& up) {
+        const Vec3 f = (target - eye).normalized();
+        const Vec3 r = cross(f, up).normalized();
+        const Vec3 u = cross(r, f);
+
+        Matrix4 out = identity();
+        out.m[0][0] = r.x; out.m[0][1] = u.x; out.m[0][2] = -f.x; out.m[0][3] = 0.0f;
+        out.m[1][0] = r.y; out.m[1][1] = u.y; out.m[1][2] = -f.y; out.m[1][3] = 0.0f;
+        out.m[2][0] = r.z; out.m[2][1] = u.z; out.m[2][2] = -f.z; out.m[2][3] = 0.0f;
+        out.m[3][0] = -dot(r, eye); out.m[3][1] = -dot(u, eye); out.m[3][2] = dot(f, eye); out.m[3][3] = 1.0f;
+        return out;
+    }
+
+    Matrix4 operator*(const Matrix4& other) const {
+        Matrix4 result{};
+        for (int row = 0; row < 4; ++row) {
+            for (int col = 0; col < 4; ++col) {
+                float sum = 0.0f;
+                for (int i = 0; i < 4; ++i) {
+                    sum += m[row][i] * other.m[i][col];
+                }
+                result.m[row][col] = sum;
             }
         }
+        return result;
     }
 
-    static const matr4x4 get_proj_mat(const int width = 1920,
-                              const int height = 1080,
-                              const float fNear = 0.1,
-                              const float fFar = 1000,
-                              const float FOV = 90)
-    {
-        const float PI = 3.14159;
-        return matr4x4(std::vector<std::vector<float>> {
-            {((float)height / (float)width) / tanf(FOV / 2 / 180 * PI), 0, 0, 0},
-            { 0, 1 / tanf(FOV / 2 / 180 * PI), 0, 0 },
-            { 0, 0, fFar / (fFar - fNear), 1 },
-            { 0, 0, -fFar * fNear / (fFar - fNear), 0 }
-        });
-    }
-    static matr4x4 get_rot_x(float angle){
-        matr4x4 matrix;
-        matrix.m[0][0] = 1.0f;
-        matrix.m[1][1] = cosf(angle);
-        matrix.m[1][2] = sinf(angle);
-        matrix.m[2][1] = -sinf(angle);
-        matrix.m[2][2] = cosf(angle);
-        matrix.m[3][3] = 1.0f;
-        return matrix;
-    }
+    Vec3 transform(const Vec3& v) const {
+        Vec3 out;
+        out.x = v.x * m[0][0] + v.y * m[1][0] + v.z * m[2][0] + v.w * m[3][0];
+        out.y = v.x * m[0][1] + v.y * m[1][1] + v.z * m[2][1] + v.w * m[3][1];
+        out.z = v.x * m[0][2] + v.y * m[1][2] + v.z * m[2][2] + v.w * m[3][2];
+        out.w = v.x * m[0][3] + v.y * m[1][3] + v.z * m[2][3] + v.w * m[3][3];
 
-    static matr4x4 get_rot_y(float angle){
-        matr4x4 matrix;
-        matrix.m[0][0] = cosf(angle);
-        matrix.m[0][2] = sinf(angle);
-        matrix.m[2][0] = -sinf(angle);
-        matrix.m[1][1] = 1.0f;
-        matrix.m[2][2] = cosf(angle);
-        matrix.m[3][3] = 1.0f;
-        return matrix;
-    }
-
-    static matr4x4 get_rot_z(float angle){
-        matr4x4 matrix;
-        matrix.m[0][0] = cosf(angle);
-        matrix.m[0][1] = sinf(angle);
-        matrix.m[1][0] = -sinf(angle);
-        matrix.m[1][1] = cosf(angle);
-        matrix.m[2][2] = 1.0f;
-        matrix.m[3][3] = 1.0f;
-        return matrix;
-    }
-
-    static matr4x4 get_point_at_mat(Vecd& pos, Vecd& target, Vecd up){
-        Vecd newForward = target - pos;
-        newForward.norm();
-
-        Vecd a = newForward * dot_prod(up, newForward);
-        Vecd newUp = up - a;
-        newUp.norm();
-
-        Vecd newRight = cross_prod(newUp, newForward);
-
-        matr4x4 matrix;
-        matrix.m[0][0] = newRight.x;	matrix.m[0][1] = newRight.y;	matrix.m[0][2] = newRight.z;	matrix.m[0][3] = 0.0f;
-        matrix.m[1][0] = newUp.x;		matrix.m[1][1] = newUp.y;		matrix.m[1][2] = newUp.z;		matrix.m[1][3] = 0.0f;
-        matrix.m[2][0] = newForward.x;	matrix.m[2][1] = newForward.y;	matrix.m[2][2] = newForward.z;	matrix.m[2][3] = 0.0f;
-        matrix.m[3][0] = pos.x;			matrix.m[3][1] = pos.y;			matrix.m[3][2] = pos.z;			matrix.m[3][3] = 1.0f;
-        return matrix;
-    }
-
-    void invert(){
-        matr4x4 matrix;
-        matrix.m[0][0] = this->m[0][0]; matrix.m[0][1] = this->m[1][0]; matrix.m[0][2] = this->m[2][0]; matrix.m[0][3] = 0.0f;
-        matrix.m[1][0] = this->m[0][1]; matrix.m[1][1] = this->m[1][1]; matrix.m[1][2] = this->m[2][1]; matrix.m[1][3] = 0.0f;
-        matrix.m[2][0] = this->m[0][2]; matrix.m[2][1] = this->m[1][2]; matrix.m[2][2] = this->m[2][2]; matrix.m[2][3] = 0.0f;
-        matrix.m[3][0] = -(this->m[3][0] * matrix.m[0][0] + this->m[3][1] * matrix.m[1][0] + this->m[3][2] * matrix.m[2][0]);
-        matrix.m[3][1] = -(this->m[3][0] * matrix.m[0][1] + this->m[3][1] * matrix.m[1][1] + this->m[3][2] * matrix.m[2][1]);
-        matrix.m[3][2] = -(this->m[3][0] * matrix.m[0][2] + this->m[3][1] * matrix.m[1][2] + this->m[3][2] * matrix.m[2][2]);
-        matrix.m[3][3] = 1.0f;
-        *this = matrix;
-    }
-    friend Vecd operator * (Vecd i, matr4x4 m){
-        Vecd v;
-        v.x = i.x * m.m[0][0] + i.y * m.m[1][0] + i.z * m.m[2][0] + i.w * m.m[3][0];
-        v.y = i.x * m.m[0][1] + i.y * m.m[1][1] + i.z * m.m[2][1] + i.w * m.m[3][1];
-        v.z = i.x * m.m[0][2] + i.y * m.m[1][2] + i.z * m.m[2][2] + i.w * m.m[3][2];
-        v.w = i.x * m.m[0][3] + i.y * m.m[1][3] + i.z * m.m[2][3] + i.w * m.m[3][3];
-        if (v.w) { v.x /= v.w; v.y /= v.w; v.z /= v.w; }
-        return v;
+        if (std::abs(out.w) > 1e-6f) {
+            out.x /= out.w; out.y /= out.w; out.z /= out.w;
+        }
+        return out;
     }
 };
+
+inline Vec3 intersectPlane(const Vec3& a, const Vec3& b, const Vec3& planePoint, const Vec3& planeNormal) {
+    const Vec3 ab = b - a;
+    const float da = dot(a - planePoint, planeNormal);
+    const float db = dot(b - planePoint, planeNormal);
+    const float t = da / (da - db);
+    return a + ab * t;
+}
+
+inline float signedDistanceToPlane(const Vec3& point, const Vec3& planePoint, const Vec3& planeNormal) {
+    return dot(point - planePoint, planeNormal);
+}
