@@ -1,0 +1,45 @@
+#pragma once
+#include "mesh.hpp"
+#include <SFML/Graphics/Color.hpp>
+
+enum class Shape { Cube, Pyramid, Teapot };
+struct Object {
+    Mesh mesh;
+    Vec3 position;
+    float angle = 0.4f;
+    float phase = 0;
+    bool spin = true;
+    bool bounce = false;
+    unsigned material = 0;
+    std::string name;
+};
+
+inline Object makeObject(Shape shape, Vec3 position) {
+    Object obj;
+    obj.position = position;
+    if (shape == Shape::Teapot && obj.mesh.loadFromFile("Engine/teapot.obj")) {
+        obj.name = "Teapot";
+    } else if (shape == Shape::Pyramid) {
+        obj.name = "Pyramid";
+        Vec3 a{-1,-1,-1}, b{1,-1,-1}, c{1,-1,1}, d{-1,-1,1}, top{0,1,0};
+        obj.mesh.triangles = {{a,top,b}, {b,top,c}, {c,top,d}, {d,top,a}, {a,b,c}, {a,c,d}};
+    } else {
+        obj.name = "Cube";
+        obj.mesh.defineCube();
+    }
+    // Fit imported and procedural geometry to the same editing scale.
+    Vec3 low = obj.mesh.triangles.front().p[0], high = low;
+    for (const auto& tri : obj.mesh.triangles) {
+        for (const auto& p : tri.p) {
+            low.x = std::min(low.x,p.x); high.x = std::max(high.x,p.x);
+            low.y = std::min(low.y,p.y); high.y = std::max(high.y,p.y);
+            low.z = std::min(low.z,p.z); high.z = std::max(high.z,p.z);
+        }
+    }
+    const Vec3 center = (low + high) * 0.5f;
+    const Vec3 size = high - low;
+    float scale = 2.5f / std::max({size.x,size.y,size.z,0.001f});
+    for (auto& tri : obj.mesh.triangles)
+        for (auto& p : tri.p) p = (p - center) * scale;
+    return obj;
+}

@@ -1,220 +1,119 @@
+#include "scene.hpp"
 #include <SFML/Graphics.hpp>
-#include <algorithm>
-#include <cmath>
-#include <filesystem>
-#include <iostream>
-#include <string>
-#include <vector>
-
-#include "mesh.hpp"
 
 using namespace sf;
 
-namespace {
-    constexpr int WINDOW_WIDTH = 1280;
-    constexpr int WINDOW_HEIGHT = 720;
-    constexpr float CAMERA_NEAR = 0.1f;
-    constexpr float CAMERA_FAR = 1000.0f;
-
-    struct RenderedTriangle {
-        Triangle tri;
-        float depth = 0.0f;
-    };
-
-    Vec3 worldToScreen(const Vec3& p, int width, int height) {
-        return {
-            (p.x + 1.0f) * 0.5f * static_cast<float>(width),
-            (1.0f - (p.y + 1.0f) * 0.5f) * static_cast<float>(height),
-            p.z,
-            1.0f
-        };
-    }
-}
+struct Face {
+    Vertex vertices[3];
+    float depth;
+};
 
 int main() {
-    RenderWindow window(VideoMode(WINDOW_WIDTH, WINDOW_HEIGHT), "Software 3D Renderer");
-    window.setVerticalSyncEnabled(true);
-    window.setFramerateLimit(120);
-    window.setMouseCursorVisible(false);
-
-    const Vector2i center(WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2);
-    Mouse::setPosition(center, window);
-
-    Mesh mesh;
-    const std::filesystem::path modelPath = std::filesystem::path("Engine") / "teapot.obj";
-    if (!mesh.loadFromFile(modelPath.string())) {
-        if (!mesh.loadFromFile("teapot.obj")) {
-            mesh.defineCube();
-        }
-    }
-
-    Vec3 cameraPos(0.0f, 0.0f, -8.0f);
-    float yaw = 0.0f;
-    float pitch = 0.0f;
-    const Vec3 worldUp(0.0f, 1.0f, 0.0f);
-    const Vec3 lightDir = Vec3(1.0f, -0.5f, -0.7f).normalized();
-
-    bool wireframe = false;
-    bool mouseLookEnabled = true;
-    bool autoRotate = true;
-
-    bool keys[256] = {false};
-    Clock fpsClock;
-    Clock frameClock;
-    float rotationY = 0.0f;
-
+    constexpr int width = 1120, height = 700;
+    RenderWindow window(VideoMode(width,height), "Scene editor", Style::Titlebar | Style::Close);
+    window.setFramerateLimit(60);
+    window.setKeyRepeatEnabled(false);
+    const Color palette[] = {{90,195,245},{245,130,90},{160,220,110},{190,140,245},{245,210,105}};
+    std::vector<Object> objects{makeObject(Shape::Teapot,{0,0,0})};
+    size_t selected = 0;
+    Vec3 camera{0,0,7};
+    float yaw = 0, pitch = 0, lightAngle = 0.65f, brightness = 0.85f;
+    bool wire = false, look = false;
+    const Vector2i middle(width/2,height/2);
+    Clock clock;
+    const auto projection = Matrix4::perspective(55,float(width)/height,0.1f,1000);
     while (window.isOpen()) {
-        const float deltaTime = frameClock.restart().asSeconds();
-
+        const float dt = std::min(clock.restart().asSeconds(),0.05f);
         Event event;
         while (window.pollEvent(event)) {
-            switch (event.type) {
-                case Event::Closed:
-                    window.close();
-                    break;
-                case Event::KeyPressed:
-                    if (event.key.code == Keyboard::Escape) window.close();
-                    if (event.key.code == Keyboard::Tab) wireframe = !wireframe;
-                    if (event.key.code == Keyboard::LControl) mouseLookEnabled = !mouseLookEnabled;
-                    if (event.key.code == Keyboard::R) autoRotate = !autoRotate;
-                    keys[event.key.code] = true;
-                    break;
-                case Event::KeyReleased:
-                    keys[event.key.code] = false;
-                    break;
-                case Event::MouseMoved:
-                    if (mouseLookEnabled) {
-                        const int dx = event.mouseMove.x - center.x;
-                        const int dy = event.mouseMove.y - center.y;
-                        yaw -= static_cast<float>(dx) * 0.003f;
-                        pitch -= static_cast<float>(dy) * 0.003f;
-                        pitch = std::clamp(pitch, -1.4f, 1.4f);
-                        Mouse::setPosition(center, window);
+            if (event.type == Event::Closed) window.close();
+            if (event.type == Event::LostFocus) {
+                look = false;
+                window.setMouseCursorVisible(true);
+            }
+            if (event.type == Event::MouseMoved && look) {
+                yaw += (event.mouseMove.x-middle.x)*0.003f;
+                pitch = std::clamp(pitch-(event.mouseMove.y-middle.y)*0.003f,-1.4f,1.4f);
+                Mouse::setPosition(middle,window);
+            }
+            if (event.type != Event::KeyPressed) continue;
+            auto key = event.key.code;
+            if (key == Keyboard::Escape) window.close();
+            if (key == Keyboard::Tab) wire = !wire;
+            if (key == Keyboard::LControl) {
+                look = !look;
+                window.setMouseCursorVisible(!look);
+                if (look) Mouse::setPosition(middle,window);
+            }
+            if (key >= Keyboard::Num1 && key <= Keyboard::Num3) {
+                float offset = objects.empty() ? 0.f : (objects.size()%2 ? 2.6f : -2.6f);
+                Vec3 direction{std::cos(pitch)*std::sin(yaw),std::sin(pitch),-std::cos(pitch)*std::cos(yaw)};
+                Vec3 right{std::cos(yaw),0,std::sin(yaw)};
+                objects.push_back(makeObject(static_cast<Shape>(key-Keyboard::Num1), camera+direction*7+right*offset));
+                selected = objects.size()-1;
+            }
+            if (objects.empty()) continue;
+            if (key == Keyboard::N) selected = (selected+1)%objects.size();
+            auto& obj = objects[selected];
+            if (key == Keyboard::C) obj.material = (obj.material+1)%std::size(palette);
+            if (key == Keyboard::R) obj.spin = !obj.spin;
+            if (key == Keyboard::B) obj.bounce = !obj.bounce;
+            if (key == Keyboard::Delete) {
+                objects.erase(objects.begin()+selected);
+                selected = 0;
+            }
+        }
+        if (!window.isOpen()) break;
+        auto held = [&](Keyboard::Key key) { return window.hasFocus() && Keyboard::isKeyPressed(key); };
+        auto axis = [&](Keyboard::Key plus, Keyboard::Key minus) { return int(held(plus))-int(held(minus)); };
+        Vec3 forward{std::cos(pitch)*std::sin(yaw),std::sin(pitch),-std::cos(pitch)*std::cos(yaw)};
+        Vec3 right = cross(forward,{0,1,0}).normalized();
+        camera += (forward*axis(Keyboard::W,Keyboard::S)+right*axis(Keyboard::D,Keyboard::A)
+                   +Vec3{0,float(axis(Keyboard::Space,Keyboard::LShift)),0})*dt*5;
+        if (!objects.empty()) {
+            objects[selected].position += Vec3{float(axis(Keyboard::Right,Keyboard::Left)),
+                float(axis(Keyboard::Up,Keyboard::Down)),float(axis(Keyboard::PageDown,Keyboard::PageUp))}*dt*3;
+        }
+        lightAngle += axis(Keyboard::L,Keyboard::J)*dt*2;
+        brightness = std::clamp(brightness+axis(Keyboard::I,Keyboard::K)*dt,0.f,1.f);
+        Vec3 light = Vec3{std::sin(lightAngle),0.65f,std::cos(lightAngle)}.normalized();
+        const auto view = Matrix4::lookAt(camera,camera+forward,{0,1,0});
+        std::vector<Face> faces;
+        for (auto& obj : objects) {
+            if (obj.spin) obj.angle += dt*0.85f;
+            if (obj.bounce) obj.phase += dt*2;
+            Vec3 origin = obj.position + Vec3{0,std::sin(obj.phase)*0.65f,0};
+            auto rotation = Matrix4::rotationY(obj.angle)*Matrix4::rotationX(0.18f);
+            for (const auto& tri : obj.mesh.triangles) {
+                Vec3 normal = rotation.transform(tri.normal);
+                Vec3 first = rotation.transform(tri.p[0])+origin;
+                if (dot(normal,camera-first)<=0) continue;
+                Triangle local;
+                for (int i=0;i<3;++i) local.p[i] = view.transform(rotation.transform(tri.p[i])+origin);
+                float shade = 0.18f + brightness*0.82f*std::max(0.f,dot(normal,light));
+                Color color = palette[obj.material];
+                color = Color(color.r*shade,color.g*shade,color.b*shade);
+                for (auto& clipped : local.clipAgainstPlane({0,0,-0.1f},{0,0,-1})) {
+                    Face face{};
+                    for (int i=0;i<3;++i) {
+                        Vec3 p = projection.transform(clipped.p[i]);
+                        face.vertices[i] = Vertex({(p.x+1)*width/2,(1-p.y)*height/2},color);
+                        face.depth -= clipped.p[i].z/3;
                     }
-                    break;
-                default:
-                    break;
+                    faces.push_back(face);
+                }
             }
         }
-
-        if (mouseLookEnabled) {
-            const Vec3 forward(
-                std::cos(pitch) * std::sin(yaw),
-                std::sin(pitch),
-                std::cos(pitch) * std::cos(yaw)
-            );
-            const Vec3 right = cross(forward, worldUp).normalized();
-            Vec3 move(0.0f, 0.0f, 0.0f);
-
-            if (keys[Keyboard::W]) move += forward;
-            if (keys[Keyboard::S]) move -= forward;
-            if (keys[Keyboard::A]) move -= right;
-            if (keys[Keyboard::D]) move += right;
-            if (keys[Keyboard::Space]) move += Vec3(0.0f, 1.0f, 0.0f);
-            if (keys[Keyboard::LShift]) move -= Vec3(0.0f, 1.0f, 0.0f);
-
-            if (move.length() > 0.0001f) {
-                move.normalize();
-                cameraPos += move * 6.0f * deltaTime;
-            }
+        std::sort(faces.begin(),faces.end(),[](const Face& a,const Face& b){ return a.depth>b.depth; });
+        window.clear(Color(24,28,38));
+        for (const auto& face : faces) {
+            if (wire) {
+                Vertex outline[]{face.vertices[0],face.vertices[1],face.vertices[2],face.vertices[0]};
+                window.draw(outline,4,LineStrip);
+            } else window.draw(face.vertices,3,Triangles);
         }
-
-        rotationY += autoRotate ? deltaTime * 0.75f : 0.0f;
-
-        const Matrix4 viewMatrix = Matrix4::lookAt(cameraPos, cameraPos + Vec3(
-            std::cos(pitch) * std::sin(yaw),
-            std::sin(pitch),
-            std::cos(pitch) * std::cos(yaw)
-        ), worldUp);
-        const Matrix4 projectionMatrix = Matrix4::perspective(90.0f, WINDOW_WIDTH / (float)WINDOW_HEIGHT, CAMERA_NEAR, CAMERA_FAR);
-
-        std::vector<RenderedTriangle> drawList;
-
-        for (const Triangle& tri : mesh.triangles) {
-            Triangle transformed;
-            const Matrix4 modelRotation = Matrix4::rotationY(rotationY) * Matrix4::rotationX(0.7f);
-
-            for (int i = 0; i < 3; ++i) {
-                transformed.p[i] = modelRotation.transform(tri.p[i]);
-            }
-            transformed.normal = cross(transformed.p[1] - transformed.p[0], transformed.p[2] - transformed.p[0]).normalized();
-
-            const Vec3 center = (transformed.p[0] + transformed.p[1] + transformed.p[2]) * (1.0f / 3.0f);
-            const Vec3 toCamera = cameraPos - center;
-            if (dot(transformed.normal, toCamera) <= 0.0f) {
-                continue;
-            }
-
-            std::vector<Triangle> clipped = { transformed };
-            const Vec3 nearPlanePoint(0.0f, 0.0f, 0.2f);
-            const Vec3 nearPlaneNormal(0.0f, 0.0f, 1.0f);
-
-            std::vector<Triangle> nextClip;
-            for (const Triangle& t : clipped) {
-                const auto result = t.clipAgainstPlane(nearPlanePoint, nearPlaneNormal);
-                nextClip.insert(nextClip.end(), result.begin(), result.end());
-            }
-            clipped = std::move(nextClip);
-
-            for (const Triangle& clipTri : clipped) {
-                Triangle cameraSpace;
-                for (int i = 0; i < 3; ++i) {
-                    cameraSpace.p[i] = viewMatrix.transform(clipTri.p[i]);
-                }
-                cameraSpace.normal = cross(cameraSpace.p[1] - cameraSpace.p[0], cameraSpace.p[2] - cameraSpace.p[0]).normalized();
-
-                Triangle projected;
-                for (int i = 0; i < 3; ++i) {
-                    projected.p[i] = projectionMatrix.transform(cameraSpace.p[i]);
-                }
-                projected.normal = cameraSpace.normal;
-
-                const float avgDepth = (projected.p[0].z + projected.p[1].z + projected.p[2].z) / 3.0f;
-                drawList.push_back({ projected, avgDepth });
-            }
-        }
-
-        std::sort(drawList.begin(), drawList.end(), [](const RenderedTriangle& a, const RenderedTriangle& b) {
-            return a.depth > b.depth;
-        });
-
-        window.clear(sf::Color(18, 18, 24));
-
-        for (const RenderedTriangle& item : drawList) {
-            const Triangle& tri = item.tri;
-            const float lightIntensity = std::max(0.0f, dot(-tri.normal.normalized(), lightDir.normalized()));
-            const sf::Color baseColor(120 + static_cast<int>(100.0f * lightIntensity), 180 + static_cast<int>(60.0f * lightIntensity), 220);
-
-            if (wireframe) {
-                sf::VertexArray outline(sf::LineStrip, 4);
-                for (int i = 0; i < 3; ++i) {
-                    const Vec3& v = tri.p[i];
-                    const float x = (v.x + 1.0f) * 0.5f * WINDOW_WIDTH;
-                    const float y = (1.0f - (v.y + 1.0f) * 0.5f) * WINDOW_HEIGHT;
-                    outline[i].position = sf::Vector2f(x, y);
-                    outline[i].color = sf::Color::White;
-                }
-                outline[3].position = outline[0].position;
-                outline[3].color = sf::Color::White;
-                window.draw(outline);
-            } else {
-                sf::VertexArray polygon(sf::Triangles, 3);
-                for (int i = 0; i < 3; ++i) {
-                    const Vec3& v = tri.p[i];
-                    const float x = (v.x + 1.0f) * 0.5f * WINDOW_WIDTH;
-                    const float y = (1.0f - (v.y + 1.0f) * 0.5f) * WINDOW_HEIGHT;
-                    polygon[i].position = sf::Vector2f(x, y);
-                    polygon[i].color = baseColor;
-                }
-                window.draw(polygon);
-            }
-        }
-
-        const float fps = 1.0f / std::max(0.0001f, fpsClock.restart().asSeconds());
-        std::string title = "Software 3D Renderer | FPS: " + std::to_string(static_cast<int>(fps)) + " | Triangles: " + std::to_string(mesh.triangles.size());
-        window.setTitle(title);
+        std::string label = objects.empty() ? "Empty" : objects[selected].name+" #"+std::to_string(selected+1);
+        window.setTitle("Scene | "+label+" | 1 Cube  2 Pyramid  3 Teapot  | N Select  C Color  R Spin  B Bounce  | J/L Light  I/K Power");
         window.display();
     }
-
-    return 0;
 }
