@@ -127,42 +127,85 @@ struct Builder {
             }
         }
     }
-    void bike(){
-        Color carbon(40,41,46),white=Color::White,red(222,43,44),metal(130,133,140);
-        Vec3 rear{-1,0,0},front{1,0,0},bb{-.19f,-.10f,0},seat{-.40f,.80f,0},
-             crown{.72f,.65f,0},head{.63f,.87f,0},saddle{-.54f,1.17f,0};
-        wheel(front);wheel(rear);
-        auto split=[&](Vec3 a,Vec3 b,float fraction,float height,float width){
-            Vec3 seam=a+(b-a)*fraction;
-            aero(a,seam,height,width,carbon);aero(seam,b,height,width,white);
-        };
-        split(bb,crown,.86f,.085f,.052f);
-        split(seat,head,.29f,.036f,.042f);
-        aero(crown,head,.069f,.055f,white);
-        aero(bb,seat,.058f,.042f,carbon);aero(seat,saddle,.032f,.027f,carbon);
-        for(float side:{-1.f,1.f}){
-            Vec3 axle=rear+Vec3{0,0,side*.065f},toe=front+Vec3{0,0,side*.077f};
-            tube(axle,bb+Vec3{0,0,side*.04f},.029f,carbon);
-            tube(axle,seat+Vec3{.027f,-.09f,side*.03f},.021f,carbon);
-            Vec3 tip=crown+Vec3{0,0,side*.042f};
-            Vec3 band=toe+(tip-toe)*.17f,seam=toe+(tip-toe)*.62f;
-            aero(toe,band,.036f,.022f,red);aero(band,seam,.042f,.024f,carbon);
-            aero(seam,tip,.046f,.025f,white);
-            wordmark(bb+(crown-bb)*.13f,bb+(crown-bb)*.82f,side);
-        }
-        oval(saddle+Vec3{.015f,.02f,0},{.185f,.028f,.082f},carbon);
-        Vec3 bar{.85f,1.01f,0};
-        aero(head,bar,.037f,.035f,carbon);
-        tube(bar+Vec3{0,0,-.22f},bar+Vec3{0,0,.22f},.024f,carbon);
-        for(float side:{-1.f,1.f}){
-            Vec3 grip=bar+Vec3{0,0,.22f*side};
-            Vec3 last=grip;
-            for(Vec3 offset:{Vec3{.083f,.018f,0},{.12f,-.02f,0},{.115f,-.095f,0},{.07f,-.16f,0},{-.025f,-.18f,0}}){
-                tube(last,grip+offset,.021f,carbon);last=grip+offset;
+    // Section endpoints follow the two visible edges in the side photograph.
+    struct ProfileSection { float x1,y1,x2,y2,depth; };
+    static Vec3 sidePoint(float x,float y,float z=0){
+        constexpr float scale=wheelRadius/113.f;
+        float axleLine=253.f-(x-133.f)*4.f/323.f;
+        return {(x-294.5f)*scale,(axleLine-y)*scale,z};
+    }
+    void profile(std::initializer_list<ProfileSection> sections,Color color,float offset=0){
+        std::array<Vec3,8> previous{};
+        Vec3 previousCenter;
+        bool first=true;
+        for(const auto& s:sections){
+            Vec3 a=sidePoint(s.x1,s.y1,offset),b=sidePoint(s.x2,s.y2,offset);
+            Vec3 center=(a+b)*.5f, radius=(a-b)*.5f, depth{0,0,s.depth};
+            std::array<Vec3,8> ring;
+            for(int k=0;k<8;++k){
+                float t=k*pi/4;
+                ring[k]=center+radius*std::cos(t)+depth*std::sin(t);
             }
-            tube(grip+Vec3{.08f,.014f,0},grip+Vec3{.11f,.068f,0},.026f,carbon);
-            tube(grip+Vec3{.11f,.03f,0},grip+Vec3{.14f,-.09f,0},.014f,carbon);
-            Vec3 pedal=bb+Vec3{.17f*side,-.055f*side,.105f*side};
+            if(!first){
+                for(int k=0;k<8;++k){
+                    int j=(k+1)%8;
+                    Vec3 outward=(ring[k]+ring[j])*.5f-center;
+                    face(previous[k],previous[j],ring[j],color,outward);
+                    face(previous[k],ring[j],ring[k],color,outward);
+                }
+            }
+
+            if(first || &s==sections.end()-1){
+                Vec3 axis=first?center-sidePoint((sections.begin()+1)->x1,(sections.begin()+1)->y1):center-previousCenter;
+                for(int k=0;k<8;++k)face(center,ring[k],ring[(k+1)%8],color,axis);
+            }
+            previous=ring;previousCenter=center;first=false;
+        }
+    }
+    void bike(){
+        Color carbon(38,39,43),white=Color::White,red(216,36,43),metal(132,133,138);
+        Vec3 rear=sidePoint(133,253),front=sidePoint(456,249),bb=sidePoint(272,279);
+        wheel(front);wheel(rear);
+        // Curved seat tube and rear-wheel cutout.
+        profile({{224,101,245,103,.037f},{220,120,244,118,.041f},{204,149,229,150,.044f},
+                 {214,161,236,161,.044f},{232,191,245,188,.044f},{241,219,252,217,.045f},
+                 {245,244,261,242,.048f},{251,277,283,275,.055f}},carbon);
+        profile({{206,48,217,47,.026f},{214,73,225,72,.030f},{224,102,238,104,.035f}},carbon);
+        profile({{229,101,233,124,.037f},{252,100,253,110,.036f},{283,98,284,104,.035f}},carbon);
+        profile({{283,98,284,104,.035f},{344,93,345,99,.038f},{373,91,375,103,.042f},
+                 {390,87,399,112,.047f}},white);
+        profile({{255,265,280,288,.052f},{294,231,310,252,.052f},{333,190,351,210,.052f},
+                 {374,145,394,164,.052f}},carbon);
+        profile({{374,145,394,164,.052f},{385,128,407,148,.054f},{384,103,408,126,.053f},
+                 {379,92,399,87,.050f}},white);
+        for(float side:{-1.f,1.f}){
+            float rearOffset=side*.052f;
+            profile({{130,248,134,259,.022f},{157,213,166,216,.019f},{202,148,212,155,.022f},
+                     {223,113,236,116,.028f}},carbon,rearOffset);
+            profile({{131,247,133,260,.023f},{162,247,163,265,.025f},{222,252,224,271,.027f},
+                     {267,255,276,282,.035f}},carbon,rearOffset);
+            float fork=side*.066f;
+            profile({{397,131,417,125,.025f},{408,164,430,159,.026f}},white,fork);
+            profile({{408,164,430,159,.026f},{431,222,447,216,.022f}},carbon,fork);
+            profile({{431,222,447,216,.022f},{448,253,463,249,.019f}},red,fork);
+            wordmark(sidePoint(311,231),sidePoint(378,154),side);
+            // Seat rails beneath the tapered saddle.
+            tube(sidePoint(186,44,side*.026f),sidePoint(207,53,side*.026f),.008f,metal);
+            tube(sidePoint(207,53,side*.026f),sidePoint(236,42,side*.026f),.008f,metal);
+        }
+        profile({{169,35,170,37,.012f},{180,36,183,44,.065f},{200,38,202,48,.083f},
+                 {217,38,219,44,.055f},{239,38,239,42,.021f},{248,39,248,41,.012f}},carbon);
+        profile({{380,87,386,95,.033f},{405,70,409,78,.032f},{427,60,428,69,.031f}},carbon);
+        Vec3 bar=sidePoint(428,64);
+        tube(bar+Vec3{0,0,-.20f},bar+Vec3{0,0,.20f},.022f,carbon);
+        for(float side:{-1.f,1.f}){
+            float z=side*.20f;
+            profile({{426,60,427,69,.022f},{447,61,447,71,.025f},{464,60,461,72,.026f},
+                     {479,56,477,70,.027f},{484,50,491,55,.023f}},carbon,z);
+            profile({{449,69,460,69,.023f},{452,78,464,78,.025f},{446,93,456,96,.025f},
+                     {433,104,439,113,.025f},{418,109,420,119,.024f},{407,108,408,117,.022f}},carbon,z);
+            profile({{476,65,486,65,.020f},{476,84,483,83,.014f},{481,106,486,107,.009f}},carbon,z);
+            Vec3 pedal=bb+Vec3{.19f*side,-.04f*side,.105f*side};
             tube(bb,pedal,.020f,carbon);tube(pedal,pedal+Vec3{0,0,.085f*side},.022f,carbon);
         }
         Vec3 ring=bb+Vec3{0,0,.073f},cassette=rear+Vec3{0,0,.073f};
@@ -238,5 +281,6 @@ struct Builder {
     }
 };
 }
+
 
 

@@ -37,8 +37,8 @@ struct Ride {
             auto& b=scene[bike];
             b.posed=true;b.spin=b.bounce=false;
             scene[walker].facing=models::pi;
-            b.position=position;b.position.y=floor+.66f;
-            scene[walker].position.y=floor+.80f;
+            b.position=position;b.position.y=floor+models::wheelRadius;
+            scene[walker].position.y=floor+models::wheelRadius+models::Builder::sidePoint(209,41).y-.89f;
             status=L"W — разгон, S — тормоз";
         }else{
             if(speed>.2f){status=L"Для схода сначала остановитесь";return;}
@@ -74,7 +74,7 @@ struct Ride {
             p.position.z=std::clamp(p.position.z,-10.f,10.f);
             auto& b=scene[bike];
             b.roll((p.position-start).length());
-            b.position=p.position+dir*.43f;b.position.y=floor+.66f;
+            b.position=p.position-dir*models::Builder::sidePoint(209,41).x;b.position.y=floor+models::wheelRadius;
             b.facing=p.facing+models::pi/2;
             if(brake && previous>=3.f && hat!=none){
                 auto& pot=scene[hat];
@@ -127,4 +127,5 @@ inline void advanceDebris(std::vector<Object>& scene,float dt,float floor){
         }
     }
 }
+
 
