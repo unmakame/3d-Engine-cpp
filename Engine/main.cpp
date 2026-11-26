@@ -1,5 +1,6 @@
 #include "scene.hpp"
 #include "dialogs.hpp"
+#include "ride.hpp"
 #include "inspector.hpp"
 #include <SFML/Graphics.hpp>
 
@@ -26,6 +27,7 @@ int main() {
     int lightType = 0;
     bool walking=false, lampGrab=false, displayMaterials=false;
     size_t walker=0;
+    Ride ride;
     bool draggingScene=false;
     Vector2i lastMouse;
     Vec3 lamp{1.8f,1.45f,1.f};
@@ -105,7 +107,12 @@ int main() {
                 window.setMouseCursorVisible(!look);
                 if (look) Mouse::setPosition(middle,window);
             }
-            if (walking) continue;
+            if (walking) {
+                if(key==Keyboard::Space)ride.jump();
+                if(key==Keyboard::E)ride.mount(objects,walker,floorY);
+                if(key==Keyboard::H)ride.wear(objects,walker,floorY);
+                continue;
+            }
             if (key >= Keyboard::Num1 && key <= Keyboard::Num3) {
                 addObject(static_cast<ModelKind>(key-Keyboard::Num1));
             }
@@ -126,18 +133,11 @@ int main() {
         Vec3 forward{std::cos(pitch)*std::sin(yaw),std::sin(pitch),-std::cos(pitch)*std::cos(yaw)};
         Vec3 right = cross(forward,{0,1,0}).normalized();
         if(walking && walker<objects.size()){
-            auto& person=objects[walker];
+            Vec3 before=objects[walker].position;
             Vec3 movement=Vec3{std::sin(yaw),0,-std::cos(yaw)}*axis(Keyboard::W,Keyboard::S)+right*axis(Keyboard::D,Keyboard::A);
-            if(movement.length()>.01f){
-                Vec3 before=person.position;
-                person.position+=movement.normalized()*dt*2.4f;
-                person.position.x=std::clamp(person.position.x,-11.5f,11.5f);
-                person.position.z=std::clamp(person.position.z,-11.5f,11.5f);
-                camera+=person.position-before;
-                person.facing=std::atan2(-movement.x,movement.z);
-                person.time=std::fmod(person.time+dt*7,cycle);
-                models::Builder builder; builder.person(person.time);person.mesh=std::move(builder.mesh);
-            }
+            ride.tick(objects,walker,dt,floorY,held(Keyboard::W),axis(Keyboard::A,Keyboard::D),movement,held(Keyboard::S));
+            Vec3 travel=objects[walker].position-before;
+            camera+=Vec3{travel.x,0,travel.z};
         } else camera += (forward*axis(Keyboard::W,Keyboard::S)+right*axis(Keyboard::D,Keyboard::A)
                    +Vec3{0,float(axis(Keyboard::Space,Keyboard::LShift)),0})*dt*5;
         if (!walking && !objects.empty()) {
@@ -149,6 +149,7 @@ int main() {
         brightness = std::clamp(brightness+axis(Keyboard::I,Keyboard::K)*dt,0.f,1.f);
         Vec3 light = Vec3{std::sin(lightAngle),elevation,std::cos(lightAngle)}.normalized();
         const auto view = Matrix4::lookAt(camera,camera+forward,{0,1,0});
+        advanceDebris(objects,dt,floorY);
         faces.clear();
         std::vector<Vertex> floorBatch, wallBatch, shadowBatch;
         auto project = [&](const Vec3& p, Color color) {
@@ -200,16 +201,16 @@ int main() {
             Vec3 origin = obj.position;
             if (obj.bounce) origin.y += std::sin(obj.time)*obj.amplitude;
             auto rotation = Matrix4::rotationY(0.4f+(obj.spin ? obj.time : 0))*Matrix4::rotationX(0.18f);
-            if(obj.kind==ModelKind::Person)rotation=Matrix4::rotationY(obj.facing);
+            if(obj.posed || obj.kind==ModelKind::Person)rotation=Matrix4::rotationY(obj.facing);
             for (const auto& tri : obj.mesh.triangles) {
                 Vec3 normal = rotation.transform(tri.normal);
-                Vec3 first = rotation.transform(tri.p[0])+origin;
+                Vec3 first = rotation.transform(tri.p[0])*obj.scale+origin;
                 Vec3 illumination = lightType==1 ? (lamp-first).normalized() : light;
                 if (shadows && lightType!=2 && brightness>0 && dot(normal,illumination)>0) {
                     Triangle shadow;
                     bool valid = true;
                     for (int i=0;i<3;++i) {
-                        Vec3 p = rotation.transform(tri.p[i])+origin;
+                        Vec3 p = rotation.transform(tri.p[i])*obj.scale+origin;
                         Vec3 ray = lightType==1 ? lamp-p : light;
                         if (ray.y<=0.001f || p.y<floorY) { valid=false; break; }
                         shadow.p[i]=p-ray*((p.y-floorY)/ray.y);
@@ -218,7 +219,7 @@ int main() {
                 }
                 if (dot(normal,camera-first)<=0) continue;
                 Triangle local;
-                for (int i=0;i<3;++i) local.p[i] = view.transform(rotation.transform(tri.p[i])+origin);
+                for (int i=0;i<3;++i) local.p[i] = view.transform(rotation.transform(tri.p[i])*obj.scale+origin);
                 float shade = ambient + brightness*(1-ambient)*(lightType==2 ? 1.f : std::max(0.f,dot(normal,illumination)));
                 Color color=obj.tint;
                 if(!obj.parts.empty())color=color*obj.parts[&tri-obj.mesh.triangles.data()];
@@ -254,7 +255,14 @@ int main() {
         panel.begin();
         if(walking){
             panel.heading(L"Прогулка");
-            panel.heading(L"WASD — движение");
+            panel.heading(ride.bike==Ride::none?L"WASD — ходьба":L"W — газ, A/D — поворот");
+            panel.heading(ride.bike==Ride::none?L"Пробел — прыжок":L"S — резкое торможение");
+            if(panel.button(ride.bike==Ride::none?L"E   Сесть на велосипед":L"E   Сойти с велосипеда",0,1))ride.mount(objects,walker,floorY);
+            panel.row();
+            if(panel.button(ride.hat==Ride::none?L"H   Надеть чайник":L"H   Снять чайник",0,1))ride.wear(objects,walker,floorY);
+            panel.row();
+            if(ride.bike!=Ride::none)panel.heading(sf::String(std::to_wstring(int(ride.speed*3.6f)))+L" км/ч");
+            panel.heading(ride.status);
             panel.heading(L"Колесо — приближение");
         } else {
         panel.heading(L"Объекты сцены");
@@ -314,7 +322,12 @@ int main() {
         }
         }
         panel.bottom();
-        if(panel.button(L"Редактор",0,2,!walking))walking=false;
+        if(panel.button(L"Редактор",0,2,!walking) && walking){
+            ride.speed=0;ride.airborne=false;
+            if(ride.bike!=Ride::none)ride.mount(objects,walker,floorY);
+            if(ride.hat!=Ride::none)ride.wear(objects,walker,floorY);
+            objects[walker].position.y=floorY;walking=false;ride=Ride{};
+        }
         if(panel.button(L"Прогулка",1,2,walking) && !walking){
             if(objects.empty() || objects[selected].kind!=ModelKind::Person){
                 auto found=std::find_if(objects.begin(),objects.end(),[](const Object& o){return o.kind==ModelKind::Person;});

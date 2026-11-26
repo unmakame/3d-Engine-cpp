@@ -69,15 +69,25 @@ struct Builder {
             tube(crank,pedal,.022f,metal);tube(pedal,pedal+Vec3{0,0,.09f*sign},.03f,tire);
         }
     }
-    void person(float phase){
+    void person(float phase,bool seated=false){
         Color shirt=Color::White,pants(56,68,90),skin(238,190,151);
-        tube({0,.89f,0},{0,1.46f,0},.23f,shirt);
-        tube({0,1.49f,0},{0,1.81f,0},.16f,skin,12);
+        tube({0,.89f,0},{0,1.46f,seated?.23f:0.f},.23f,shirt);
+        float lean=seated?.25f:0.f;
+        tube({0,1.49f,lean},{0,1.81f,lean},.16f,skin,12);
         for(float side:{-1.f,1.f}){
             float swing=std::sin(phase)*side;
             Vec3 hip{side*.13f,.89f,0},knee{hip.x,.49f,.2f*swing},foot{hip.x,.08f,.34f*swing};
+            if(seated){
+                knee={hip.x,.64f,.35f+.07f*swing};
+                foot={hip.x,.27f+.13f*std::cos(phase)*side,.19f+.14f*swing};
+            }
             tube(hip,knee,.10f,pants);tube(knee,foot,.08f,pants);tube(foot,foot+Vec3{0,0,.14f},.07f,pants);
             Vec3 shoulder{side*.23f,1.39f,0},elbow{side*.31f,1.12f,-.13f*swing};
+            if(seated){
+                shoulder.z=.22f; elbow={side*.24f,1.18f,.49f};
+                tube(shoulder,elbow,.08f,shirt);tube(elbow,{side*.22f,1.10f,.78f},.064f,skin);
+                continue;
+            }
             tube(shoulder,elbow,.08f,shirt);tube(elbow,elbow+Vec3{0,-.24f,-.1f*swing},.064f,skin);
         }
     }

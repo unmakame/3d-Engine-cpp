@@ -2,7 +2,7 @@
 #include "models.hpp"
 #include <SFML/Graphics/Color.hpp>
 
-enum class ModelKind { Cube, Pyramid, Teapot, Ball, Bike, Person };
+enum class ModelKind { Cube, Pyramid, Teapot, Ball, Bike, Person, Shard };
 struct Object {
     Mesh mesh;
     Vec3 position;
@@ -13,7 +13,9 @@ struct Object {
     sf::Color tint{90,195,245};
     std::vector<sf::Color> parts;
     ModelKind kind = ModelKind::Cube;
-    float facing = 0;
+    float facing = 0, scale = 1;
+    bool posed = false, falling = false;
+    Vec3 velocity;
     std::string name;
 };
 
