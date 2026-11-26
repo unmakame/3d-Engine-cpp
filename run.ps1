@@ -12,13 +12,18 @@ try {
     $setup = Join-Path $install 'VC\Auxiliary\Build\vcvars64.bat'
     $env:SCENE_SFML_SDK = (Resolve-Path $SfmlRoot).Path
     $env:SCENE_VC_SETUP = $setup
-    cmd.exe /d /c 'call "%SCENE_VC_SETUP%" >nul && cl /nologo /EHsc /MD /std:c++17 /O2 /utf-8 /I"%SCENE_SFML_SDK%\include" Engine\main.cpp /Fobuild\main.obj /Febuild\renderer.exe /link /LIBPATH:"%SCENE_SFML_SDK%\lib" sfml-graphics.lib sfml-window.lib sfml-system.lib'
+    cmd.exe /d /c 'call "%SCENE_VC_SETUP%" >nul && cl /nologo /EHsc /MD /std:c++17 /O2 /utf-8 /I"%SCENE_SFML_SDK%\include" Engine\main.cpp /Fobuild\main.obj /Febuild\scene-editor.exe /link /LIBPATH:"%SCENE_SFML_SDK%\lib" sfml-graphics.lib sfml-window.lib sfml-system.lib user32.lib'
     if ($LASTEXITCODE) { throw 'Compilation failed' }
     foreach ($module in 'graphics','window','system') {
-        Copy-Item "$SfmlRoot/bin/sfml-$module-2.dll" $build -Force
+        $source = "$SfmlRoot/bin/sfml-$module-2.dll"
+        $dest = Join-Path $build "sfml-$module-2.dll"
+        if (!(Test-Path $dest) -or (Get-FileHash $source).Hash -ne (Get-FileHash $dest).Hash) {
+            Copy-Item $source $dest -Force
+        }
     }
     if (!$BuildOnly) {
-        & "$build/renderer.exe"
+        & "$build/scene-editor.exe"
         if ($LASTEXITCODE) { throw "Renderer exited with code $LASTEXITCODE" }
     }
 } finally { Pop-Location }
+

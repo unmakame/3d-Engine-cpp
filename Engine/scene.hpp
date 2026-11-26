@@ -1,8 +1,8 @@
 #pragma once
-#include "mesh.hpp"
+#include "models.hpp"
 #include <SFML/Graphics/Color.hpp>
 
-enum class ModelKind { Cube, Pyramid, Teapot };
+enum class ModelKind { Cube, Pyramid, Teapot, Ball, Bike, Person };
 struct Object {
     Mesh mesh;
     Vec3 position;
@@ -10,13 +10,25 @@ struct Object {
     float speed = 1, amplitude = 0.65f, time = 0;
     bool spin = true;
     bool bounce = false;
-    unsigned material = 0;
+    sf::Color tint{90,195,245};
+    std::vector<sf::Color> parts;
+    ModelKind kind = ModelKind::Cube;
+    float facing = 0;
     std::string name;
 };
 
 inline Object makeObject(ModelKind shape, Vec3 position) {
     Object obj;
     obj.position = position;
+    obj.kind = shape;
+    if(shape >= ModelKind::Ball){
+        models::Builder builder;
+        if(shape==ModelKind::Ball){builder.ball();obj.name="Football";obj.tint=sf::Color::White;}
+        if(shape==ModelKind::Bike){builder.bike();obj.name="Colnago V1-rs";obj.tint={243,226,211};}
+        if(shape==ModelKind::Person){builder.person(0);obj.name="Human";obj.spin=false;}
+        obj.mesh=std::move(builder.mesh);obj.parts=std::move(builder.colors);
+        return obj;
+    }
     if (shape == ModelKind::Teapot && obj.mesh.loadFromFile("Engine/teapot.obj")) {
         obj.name = "Teapot";
     } else if (shape == ModelKind::Pyramid) {

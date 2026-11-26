@@ -49,6 +49,7 @@ public:
         text(x+5,y+2,label,14,sf::Color::White);
         return clicked && rect.contains(press);
     }
+    void bottom() { y=663; }
     void row() { y += 31; }
     void slider(const sf::String& label,float& v,float lo,float hi) {
         const int id = index++;
