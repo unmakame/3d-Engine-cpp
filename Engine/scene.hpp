@@ -6,8 +6,8 @@ enum class ModelKind { Cube, Pyramid, Teapot };
 struct Object {
     Mesh mesh;
     Vec3 position;
-    float angle = 0.4f;
-    float phase = 0;
+    bool playing = true;
+    float speed = 1, amplitude = 0.65f, time = 0;
     bool spin = true;
     bool bounce = false;
     unsigned material = 0;
