@@ -222,7 +222,10 @@ int main() {
                 for (int i=0;i<3;++i) local.p[i] = view.transform(rotation.transform(tri.p[i])*obj.scale+origin);
                 float shade = ambient + brightness*(1-ambient)*(lightType==2 ? 1.f : std::max(0.f,dot(normal,illumination)));
                 Color color=obj.tint;
-                if(!obj.parts.empty())color=color*obj.parts[&tri-obj.mesh.triangles.data()];
+                if(!obj.parts.empty()){
+                    Color part=obj.parts[&tri-obj.mesh.triangles.data()];
+                    color=(obj.kind==ModelKind::Person && part!=Color::White)?part:color*part;
+                }
                 color = Color(color.r*shade,color.g*shade,color.b*shade);
                 for (auto& clipped : local.clipAgainstPlane({0,0,-0.1f},{0,0,-1})) {
                     Face face{}; face.owner=&obj-objects.data();

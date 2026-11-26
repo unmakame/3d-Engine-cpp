@@ -26,6 +26,7 @@ struct Ride {
         models::Builder model;
         model.person(person.time,seated);
         person.mesh=std::move(model.mesh);
+        person.parts=std::move(model.colors);
     }
     static Vec3 forward(float facing){return {-std::sin(facing),0,std::cos(facing)};}
     void mount(std::vector<Object>& scene,size_t walker,float floor){
@@ -67,10 +68,12 @@ struct Ride {
             speed=std::clamp(speed+dt*(brake?-12.f:throttle>0?3.5f:-.8f),0.f,7.f);
             p.facing-=turn*dt*1.8f*std::min(speed,1.f);
             Vec3 dir=forward(p.facing);
+            Vec3 start=p.position;
             p.position+=dir*(speed*dt);
             p.position.x=std::clamp(p.position.x,-10.f,10.f);
             p.position.z=std::clamp(p.position.z,-10.f,10.f);
             auto& b=scene[bike];
+            b.roll((p.position-start).length());
             b.position=p.position+dir*.43f;b.position.y=floor+.66f;
             b.facing=p.facing+models::pi/2;
             if(brake && previous>=3.f && hat!=none){
@@ -94,7 +97,7 @@ struct Ride {
         }
         if(hat!=none){
             auto& pot=scene[hat];pot.position=p.position+Vec3{0,1.99f,0};
-            if(bike!=none)pot.position+=forward(p.facing)*.25f;
+            if(bike!=none)pot.position+=forward(p.facing)*.54f;
             pot.facing=p.facing;
         }
     }
@@ -124,3 +127,4 @@ inline void advanceDebris(std::vector<Object>& scene,float dt,float floor){
         }
     }
 }
+
