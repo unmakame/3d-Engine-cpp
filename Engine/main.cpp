@@ -14,7 +14,7 @@ int main() {
     window.setFramerateLimit(60);
     window.setKeyRepeatEnabled(false);
     const Color palette[] = {{90,195,245},{245,130,90},{160,220,110},{190,140,245},{245,210,105}};
-    std::vector<Object> objects{makeObject(Shape::Teapot,{0,0,0})};
+    std::vector<Object> objects{makeObject(ModelKind::Teapot,{0,0,0})};
     size_t selected = 0;
     Vec3 camera{0,0,7};
     float yaw = 0, pitch = 0, lightAngle = 0.65f, brightness = 0.85f;
@@ -49,7 +49,7 @@ int main() {
                 float offset = objects.empty() ? 0.f : (objects.size()%2 ? 2.6f : -2.6f);
                 Vec3 direction{std::cos(pitch)*std::sin(yaw),std::sin(pitch),-std::cos(pitch)*std::cos(yaw)};
                 Vec3 right{std::cos(yaw),0,std::sin(yaw)};
-                objects.push_back(makeObject(static_cast<Shape>(key-Keyboard::Num1), camera+direction*7+right*offset));
+                objects.push_back(makeObject(static_cast<ModelKind>(key-Keyboard::Num1), camera+direction*7+right*offset));
                 selected = objects.size()-1;
             }
             if (objects.empty()) continue;

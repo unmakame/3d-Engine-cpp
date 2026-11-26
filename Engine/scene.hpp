@@ -2,7 +2,7 @@
 #include "mesh.hpp"
 #include <SFML/Graphics/Color.hpp>
 
-enum class Shape { Cube, Pyramid, Teapot };
+enum class ModelKind { Cube, Pyramid, Teapot };
 struct Object {
     Mesh mesh;
     Vec3 position;
@@ -14,12 +14,12 @@ struct Object {
     std::string name;
 };
 
-inline Object makeObject(Shape shape, Vec3 position) {
+inline Object makeObject(ModelKind shape, Vec3 position) {
     Object obj;
     obj.position = position;
-    if (shape == Shape::Teapot && obj.mesh.loadFromFile("Engine/teapot.obj")) {
+    if (shape == ModelKind::Teapot && obj.mesh.loadFromFile("Engine/teapot.obj")) {
         obj.name = "Teapot";
-    } else if (shape == Shape::Pyramid) {
+    } else if (shape == ModelKind::Pyramid) {
         obj.name = "Pyramid";
         Vec3 a{-1,-1,-1}, b{1,-1,-1}, c{1,-1,1}, d{-1,-1,1}, top{0,1,0};
         obj.mesh.triangles = {{a,top,b}, {b,top,c}, {c,top,d}, {d,top,a}, {a,b,c}, {a,c,d}};
