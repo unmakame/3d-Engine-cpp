@@ -16,14 +16,19 @@ struct Object {
     float facing = 0, scale = 1;
     bool posed = false, falling = false;
     Vec3 velocity;
-    std::vector<models::Wheel> wheels;
-    float wheelAngle=0;
+    std::vector<models::Wheel> wheels,cranks;
+    float wheelAngle=0,crankAngle=0;
     void roll(float distance){
         if(distance<=0)return;
-        wheelAngle=std::fmod(wheelAngle-distance/models::wheelRadius,2*models::pi);
-        float c=std::cos(wheelAngle),s=std::sin(wheelAngle);
+        wheelAngle=std::fmod(wheelAngle-distance/(models::wheelRadius*scale),2*models::pi);
+        crankAngle=std::fmod(crankAngle-distance/(1.8f*scale),2*models::pi);
+        rotateParts(wheels,wheelAngle);
+        rotateParts(cranks,crankAngle);
+    }
+    void rotateParts(const std::vector<models::Wheel>& parts,float angle){
+        float c=std::cos(angle),s=std::sin(angle);
         auto rotate=[&](Vec3 p){return Vec3{p.x*c-p.y*s,p.x*s+p.y*c,p.z};};
-        for(const auto& wheel:wheels)for(size_t i=0;i<wheel.rest.size();++i){
+        for(const auto& wheel:parts)for(size_t i=0;i<wheel.rest.size();++i){
             auto& tri=mesh.triangles[wheel.first+i];
             const auto& rest=wheel.rest[i];
             for(int j=0;j<3;++j)tri.p[j]=wheel.hub+rotate(rest.p[j]-wheel.hub);
@@ -40,7 +45,7 @@ inline Object makeObject(ModelKind shape, Vec3 position) {
     if(shape >= ModelKind::Ball){
         models::Builder builder;
         if(shape==ModelKind::Ball){builder.ball();obj.name="Football";obj.tint=sf::Color::White;}
-        if(shape==ModelKind::Bike){builder.bike();obj.wheels=std::move(builder.wheels);obj.name="Colnago V1-rs";obj.tint=sf::Color::White;}
+        if(shape==ModelKind::Bike){builder.bike();obj.wheels=std::move(builder.wheels);obj.cranks=std::move(builder.cranks);obj.name="Colnago V1-rs";obj.tint=sf::Color::White;}
         if(shape==ModelKind::Person){builder.person(0);obj.name="Human";obj.spin=false;}
         obj.mesh=std::move(builder.mesh);obj.parts=std::move(builder.colors);
         return obj;

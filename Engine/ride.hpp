@@ -35,10 +35,11 @@ struct Ride {
         if(bike==none){
             bike=nearest(scene,walker,ModelKind::Bike);
             auto& b=scene[bike];
+            b.scale=models::ridingScale;scene[walker].time=b.crankAngle;
             b.posed=true;b.spin=b.bounce=false;
             scene[walker].facing=models::pi;
-            b.position=position;b.position.y=floor+models::wheelRadius;
-            scene[walker].position.y=floor+models::wheelRadius+models::Builder::sidePoint(209,41).y-.89f;
+            b.position=position;b.position.y=floor+models::wheelRadius*b.scale;
+            scene[walker].position.y=floor+(models::wheelRadius+models::Builder::saddle().y)*b.scale-.89f;
             status=L"W — разгон, S — тормоз";
         }else{
             if(speed>.2f){status=L"Для схода сначала остановитесь";return;}
@@ -74,14 +75,14 @@ struct Ride {
             p.position.z=std::clamp(p.position.z,-10.f,10.f);
             auto& b=scene[bike];
             b.roll((p.position-start).length());
-            b.position=p.position-dir*models::Builder::sidePoint(209,41).x;b.position.y=floor+models::wheelRadius;
+            b.position=p.position-dir*(models::Builder::saddle().x*b.scale);b.position.y=floor+models::wheelRadius*b.scale;
             b.facing=p.facing+models::pi/2;
             if(brake && previous>=3.f && hat!=none){
                 auto& pot=scene[hat];
                 pot.falling=true;pot.velocity=dir*previous+Vec3{0,.85f,0};
                 hat=none;status=L"Чайник слетел!";
             }
-            if(speed>0){p.time+=dt*speed*2;pose(p,true);}
+            if(speed>0){p.time=b.crankAngle;pose(p,true);}
         }else{
             if(footMotion.length()>.01f){
                 Vec3 dir=footMotion.normalized();p.position+=dir*(dt*2.4f);

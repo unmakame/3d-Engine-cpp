@@ -5,6 +5,7 @@
 namespace models {
 using sf::Color;
 constexpr float pi = 3.14159265f;
+constexpr float ridingScale=.63f;
 constexpr float wheelRadius=.661f;
 struct Wheel {
     Vec3 hub;
@@ -12,7 +13,7 @@ struct Wheel {
     std::vector<Triangle> rest;
 };
 struct Builder {
-    std::vector<Wheel> wheels;
+    std::vector<Wheel> wheels, cranks;
     Mesh mesh;
     std::vector<Color> colors;
     void face(Vec3 a, Vec3 b, Vec3 c, Color color, Vec3 outward) {
@@ -134,6 +135,23 @@ struct Builder {
         float axleLine=253.f-(x-133.f)*4.f/323.f;
         return {(x-294.5f)*scale,(axleLine-y)*scale,z};
     }
+    static Vec3 saddle(){return sidePoint(209,41);}
+    static Vec3 hood(float side){return sidePoint(473,65,.20f*side);}
+    static Vec3 pedal(float side,float angle){
+        Vec3 center=sidePoint(272,279);
+        return center+Vec3{.19f*std::cos(angle)*side,.19f*std::sin(angle)*side,.15f*side};
+    }
+    static Vec3 riderPoint(Vec3 point){
+        Vec3 delta=(point-saddle())*ridingScale;
+        return {-delta.z,.89f+delta.y,delta.x};
+    }
+    static Vec3 bentJoint(Vec3 root,Vec3 target,float length,Vec3 bend){
+        Vec3 axis=target-root;
+        float span=axis.length();
+        axis=axis.normalized();
+        Vec3 normal=(bend-axis*dot(bend,axis)).normalized();
+        return (root+target)*.5f+normal*std::sqrt(std::max(0.f,length*length-span*span*.25f));
+    }
     void profile(std::initializer_list<ProfileSection> sections,Color color,float offset=0){
         std::array<Vec3,8> previous{};
         Vec3 previousCenter;
@@ -205,8 +223,12 @@ struct Builder {
             profile({{449,69,460,69,.023f},{452,78,464,78,.025f},{446,93,456,96,.025f},
                      {433,104,439,113,.025f},{418,109,420,119,.024f},{407,108,408,117,.022f}},carbon,z);
             profile({{476,65,486,65,.020f},{476,84,483,83,.014f},{481,106,486,107,.009f}},carbon,z);
-            Vec3 pedal=bb+Vec3{.19f*side,-.04f*side,.105f*side};
-            tube(bb,pedal,.020f,carbon);tube(pedal,pedal+Vec3{0,0,.085f*side},.022f,carbon);
+            size_t first=mesh.triangles.size();
+            Vec3 spindle=pedal(side,0);
+            tube(bb,spindle-Vec3{0,0,.045f*side},.020f,carbon);
+            tube(spindle-Vec3{0,0,.045f*side},spindle+Vec3{0,0,.045f*side},.022f,carbon);
+            cranks.push_back({bb,first,{mesh.triangles.begin()+first,mesh.triangles.end()}});
+
         }
         Vec3 ring=bb+Vec3{0,0,.073f},cassette=rear+Vec3{0,0,.073f};
         hoop(ring,.168f,.125f,.009f,carbon);hoop(cassette,.093f,.026f,.013f,metal);
@@ -252,6 +274,12 @@ struct Builder {
         contour({0,1.55f,lean+.012f},{0,1.80f,lean},{{0,.053f,.067f},{.15f,.080f,.094f},
                 {.42f,.10f,.11f},{.74f,.104f,.106f},{1,.071f,.076f}},skin,16);
         oval({0,1.765f,lean-.013f},{.108f,.066f,.111f},hair,16);
+        if(seated){
+            oval({0,1.772f,lean},{.123f,.082f,.153f},{236,239,237},14);
+            for(float stripe:{-.052f,0.f,.052f})
+                oval({stripe,1.827f,lean},{.013f,.017f,.094f},{45,50,58});
+            contour({0,1.02f,lean*.22f},{0,1.065f,lean*.30f},{{0,.175f,.122f},{1,.177f,.125f}},{242,196,58});
+        }
         oval({0,1.673f,lean+.112f},{.020f,.030f,.026f},skin);
         oval({0,1.624f,lean+.106f},{.032f,.007f,.008f},{147,89,79});
         for(float side:{-1.f,1.f}){
@@ -262,21 +290,25 @@ struct Builder {
             Vec3 hip{side*.092f,.90f,0},knee{hip.x,.48f,.18f*swing},foot{hip.x,.085f,.32f*swing};
             foot.y+=.09f*std::max(0.f,-swing);
             if(seated){
-                knee={hip.x,.62f,.35f+.09f*swing};
-                foot={hip.x,.17f+.14f*std::cos(phase)*side,.26f+.14f*swing};
+                foot=riderPoint(pedal(-side,phase))+Vec3{0,.085f,-.05f};
+                knee=bentJoint(hip,foot,.50f,{0,0,1});
             }
-            contour(hip,knee,{{0,.096f,.102f},{.3f,.103f,.111f},{1,.066f,.074f}},denim);
-            contour(knee,foot,{{0,.067f,.070f},{.31f,.077f,.084f},{1,.046f,.049f}},denim);
-            oval(foot+Vec3{0,-.022f,.049f},{.062f,.052f,.133f},shoe);
+            contour(hip,knee,{{0,.096f,.102f},{.3f,.103f,.111f},{1,.066f,.074f}},seated?Color(34,40,51):denim);
+            contour(knee,foot,{{0,.067f,.070f},{.31f,.077f,.084f},{1,.046f,.049f}},seated?skin:denim);
+            if(seated)tube(foot,foot+(knee-foot)*.28f,.051f,{231,235,236});
+            oval(foot+Vec3{0,-.022f,.049f},{.062f,.052f,.133f},seated?Color(227,232,234):shoe);
             oval(foot+Vec3{0,-.059f,.05f},{.063f,.018f,.132f},{180,177,165});
             Vec3 shoulder{side*.187f,1.392f,lean*.83f},elbow{side*.228f,1.12f,-.13f*swing};
             Vec3 hand=elbow+Vec3{0,-.238f,.04f-.13f*swing};
-            if(seated){elbow={side*.24f,1.13f,.67f};hand={side*.22f,.90f,1.03f};}
+            if(seated){
+                hand=riderPoint(hood(-side));
+                elbow=bentJoint(shoulder,hand,.345f,{side*.15f,-1,-.3f});
+            }
             Vec3 cuff=shoulder+(elbow-shoulder)*.55f;
             contour(shoulder,cuff,{{0,.075f,.080f},{.45f,.080f,.083f},{1,.065f,.066f}},jersey);
             contour(cuff,elbow,{{0,.060f,.061f},{1,.047f,.049f}},skin);
             contour(elbow,hand,{{0,.047f,.047f},{.25f,.054f,.053f},{1,.032f,.033f}},skin);
-            oval(hand,{.041f,.057f,.042f},skin);
+            oval(hand,{.041f,.057f,.042f},seated?Color(41,46,53):skin);
         }
     }
 };
